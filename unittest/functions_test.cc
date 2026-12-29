@@ -224,4 +224,101 @@ TEST(FunctionsTest, SoftmaxDoesNotOverflow) {
   }
 }
 
+// SoftmaxInPlace() (which dispatches to SIMD code when available) must match
+// the scalar reference closely across all lengths, including SIMD block and
+// tail boundaries, clipping boundaries around -86, and extreme activations
+// without overflowing or writing past the n elements.
+TEST(FunctionsTest, SoftmaxMatchesScalarAndHandlesTails) {
+  TRand random;
+  random.set_seed(42);
+  const int kLengths[] = {0,  1,  2,  3,  7,  8,  9,  15,  16,  17,
+                          23, 24, 25, 31, 32, 33, 64, 112, 512, 4096};
+  const TFloat kGuard = 12345;
+  for (int n : kLengths) {
+    // Pattern 1: realistic peaked logits + wide dynamic range around -86.
+    std::vector<TFloat> input(n);
+    for (int i = 0; i < n; ++i) {
+      if (i % 19 == 0) {
+        input[i] = static_cast<TFloat>(-86.0 - (i % 5) * 0.5);
+      } else if (i % 19 == 1) {
+        input[i] = static_cast<TFloat>(-85.5);
+      } else {
+        input[i] = static_cast<TFloat>(random.SignedRand(12.0));
+      }
+    }
+    if (n > 0) {
+      // Place the maximum at a tail position to exercise both SIMD and scalar
+      // max reductions and verify argmax preservation.
+      input[n - 1] = static_cast<TFloat>(15.0);
+    }
+
+    std::vector<TFloat> got(n + 2, kGuard);
+    std::copy(input.begin(), input.end(), got.begin() + 1);
+    std::vector<TFloat> scalar = input;
+
+    std::feclearexcept(FE_ALL_EXCEPT);
+    SoftmaxInPlace(n, got.data() + 1);
+#if !defined(__clang__)
+    EXPECT_EQ(0, std::fetestexcept(FE_DIVBYZERO | FE_OVERFLOW | FE_INVALID))
+        << "n=" << n;
+#endif
+    SoftmaxInPlaceGeneric(n, scalar.data());
+
+    EXPECT_EQ(kGuard, got[0]) << "n=" << n;
+    EXPECT_EQ(kGuard, got[n + 1]) << "n=" << n;
+
+    double sum_got = 0.0;
+    for (int i = 0; i < n; ++i) {
+      EXPECT_GT(got[i + 1], static_cast<TFloat>(0)) << "n=" << n << ", i=" << i;
+      double tol =
+          std::max(1e-6, 5e-6 * std::fabs(static_cast<double>(scalar[i])));
+      EXPECT_NEAR(scalar[i], got[i + 1], tol) << "n=" << n << ", i=" << i;
+      sum_got += static_cast<double>(got[i + 1]);
+    }
+    if (n > 0) {
+      EXPECT_NEAR(1.0, sum_got, 1e-5) << "n=" << n;
+    }
+
+    // Pattern 2: extreme values on SIMD lengths (>= 8) to verify overflow
+    // safety in vectorized clip-before-subtract.
+    if (n >= 8 && n <= 64) {
+      const TFloat kHuge = std::numeric_limits<TFloat>::max() * 0.75f;
+      std::vector<TFloat> ext(n + 2, kGuard);
+      for (int i = 0; i < n; ++i) {
+        if (i == 0 || i == n - 1) {
+          ext[i + 1] = kHuge;
+        } else if (i % 3 == 0) {
+          ext[i + 1] = std::numeric_limits<TFloat>::lowest();
+        } else if (i % 3 == 1) {
+          ext[i + 1] = -kHuge;
+        } else {
+          ext[i + 1] = static_cast<TFloat>(0);
+        }
+      }
+      std::feclearexcept(FE_ALL_EXCEPT);
+      SoftmaxInPlace(n, ext.data() + 1);
+#if !defined(__clang__)
+      EXPECT_EQ(0, std::fetestexcept(FE_DIVBYZERO | FE_OVERFLOW | FE_INVALID))
+          << "extreme n=" << n;
+#endif
+      EXPECT_EQ(kGuard, ext[0]) << "extreme n=" << n;
+      EXPECT_EQ(kGuard, ext[n + 1]) << "extreme n=" << n;
+      double ext_sum = 0.0;
+      for (int i = 0; i < n; ++i) {
+        if (i == 0 || i == n - 1) {
+          EXPECT_NEAR(0.5, ext[i + 1], 1e-5)
+              << "extreme n=" << n << ", i=" << i;
+        } else {
+          EXPECT_GT(ext[i + 1], static_cast<TFloat>(0))
+              << "extreme n=" << n << ", i=" << i;
+          EXPECT_LT(ext[i + 1], static_cast<TFloat>(1e-30))
+              << "extreme n=" << n << ", i=" << i;
+        }
+        ext_sum += static_cast<double>(ext[i + 1]);
+      }
+      EXPECT_NEAR(1.0, ext_sum, 1e-5) << "extreme n=" << n;
+    }
+  }
+}
+
 } // namespace tesseract

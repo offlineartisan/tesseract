@@ -209,9 +209,10 @@ inline void FuncMultiply<HFunc>(const TFloat *u, const TFloat *v, int n, TFloat 
     out[i] *= v[i];
   }
 }
-// Applies the Softmax function in-place to inout, of size n.
+// Scalar implementation of SoftmaxInPlace, used directly for non-TFloat types
+// and as the generic fallback for SoftmaxVector.
 template <typename T>
-inline void SoftmaxInPlace(int n, T *inout) {
+inline void SoftmaxInPlaceGeneric(int n, T *inout) {
   if (n <= 0) {
     return;
   }
@@ -241,6 +242,16 @@ inline void SoftmaxInPlace(int n, T *inout) {
       inout[i] /= prob_total;
     }
   }
+}
+
+// Applies the Softmax function in-place to inout, of size n.
+template <typename T>
+inline void SoftmaxInPlace(int n, T *inout) {
+  SoftmaxInPlaceGeneric(n, inout);
+}
+template <>
+inline void SoftmaxInPlace<TFloat>(int n, TFloat *inout) {
+  SoftmaxVector(n, inout);
 }
 
 // Copies n values of the given src vector to dest.

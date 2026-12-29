@@ -67,6 +67,13 @@ using AdamUpdateFunction = void (*)(int n, const TFloat *sum,
                                     TFloat *w);
 extern TESS_API AdamUpdateFunction AdamUpdate;
 
+// Function pointer for the in-place softmax of n values (see SoftmaxInPlace
+// in functions.h). Optimized implementations use a vectorized exponential
+// approximation (<= 1 ULP over [-86, 0]) and SIMD summation, so results can
+// differ slightly from the generic implementation (like DotProduct).
+using SoftmaxFunction = void (*)(int n, TFloat *inout);
+extern TESS_API SoftmaxFunction SoftmaxVector;
+
 // Architecture detector. Add code here to detect any other architectures for
 // SIMD-based faster dot product functions. Intended to be a single static
 // object, but it does no real harm to have more than one.
