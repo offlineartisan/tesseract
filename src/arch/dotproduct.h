@@ -84,6 +84,10 @@ void FloatToInt8VectorAVX2(int n, const float *in, int8_t *out);
 // Update of n weights with Adam, see AdamUpdate in simddetect.h.
 void AdamUpdateAVX2(int n, const float *sum, const float *sqsum, float epsilon,
                     float *w);
+
+// In-place softmax of n values with AVX2 (src/arch/functionsavx2.cpp),
+// see SoftmaxVector in simddetect.h.
+void SoftmaxVectorAVX2(int n, float *inout);
 #endif
 
 } // namespace tesseract.

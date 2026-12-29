@@ -133,6 +133,11 @@ VectorFunction LogisticVector;
 FloatToInt8Function FloatToInt8Vector;
 AdamUpdateFunction AdamUpdate;
 
+// Optimized SoftmaxVector implementations use a vectorized exponential and
+// SIMD summation, so results can differ slightly from SoftmaxVectorGeneric
+// (like DotProduct).
+SoftmaxFunction SoftmaxVector;
+
 static STRING_VAR(dotproduct, "auto", "Function used for calculation of dot product");
 
 const SIMDDetect &SIMDDetect::GetDetector() {
@@ -271,6 +276,11 @@ static void AdamUpdateGeneric(int n, const TFloat *sum, const TFloat *sqsum,
   }
 }
 
+// Computes in-place softmax for n values.
+static void SoftmaxVectorGeneric(int n, TFloat *inout) {
+  SoftmaxInPlaceGeneric(n, inout);
+}
+
 #if defined(FAST_FLOAT)
 // The optimized functions for the update with Adam calculate with double
 // precision. They only give the same results as the generic function (and
@@ -284,12 +294,14 @@ static void SetDotProduct(DotProductFunction f, const IntSimdMatrix *m = nullptr
   LogisticVector = LogisticVectorGeneric;
   FloatToInt8Vector = FloatToInt8VectorGeneric;
   AdamUpdate = AdamUpdateGeneric;
+  SoftmaxVector = SoftmaxVectorGeneric;
 #if defined(FAST_FLOAT) && defined(HAVE_AVX2)
   // The integer matrix for AVX2 is only selected for a CPU with AVX2.
   if (m == &IntSimdMatrix::intSimdMatrixAVX2) {
     TanhVector = TanhVectorAVX2;
     LogisticVector = LogisticVectorAVX2;
     FloatToInt8Vector = FloatToInt8VectorAVX2;
+    SoftmaxVector = SoftmaxVectorAVX2;
     if (kAdamUpdateUsesDouble) {
       AdamUpdate = AdamUpdateAVX2;
     }
